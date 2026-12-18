@@ -1,118 +1,141 @@
 # RAWG Game Lookup
 
-A read-only MCP server that lets an AI assistant look up video games in the [RAWG](https://rawg.io) database, built to learn how to wrap a real external API as an MCP tool safely.
+A read-only MCP server that lets an AI assistant look up video games in the RAWG database.
 
 *Part of [Workshop](https://github.com/kyraofx/workshop) — a collection of hands-on technical learning projects.*
 
 **Category:** AI Integrations  
-**Learning Focus:** Model Context Protocol (MCP): wrapping an external API safely  
+**Learning Focus:** MCP Server Development, External API Integration  
 **Created:** December 2026  
 **Status:** Completed  
 **Availability:** Local Only
 
 ## Overview
 
-RAWG Game Lookup is a small MCP server with two tools. Any MCP client (Claude Code, MCP Inspector, or your own) can ask it to find games by name and get the details of one game: release date, ratings, genres, platforms, developers and a description.
+RAWG Game Lookup was created to explore how an MCP server can wrap a real external API safely, so an AI assistant can use it without seeing the API key or sending unchecked input.
 
-The server sits between the AI and RAWG's API. The AI only sees two narrow tools; the server checks every input, holds the API key, talks to RAWG, and turns every failure into a clear message.
-
-```
-AI app (Claude Code)  ⇄  MCP (stdio)  ⇄  server.py  ⇄  HTTPS  ⇄  RAWG API
-```
-
-The project started as a NASA Astronomy Picture of the Day server. NASA archived that API on 2026-12-01, and its replacement needs no key and silently ignores date filters, so the project switched to RAWG (see Testing & Results).
-
-> Game data and descriptions come from [RAWG](https://rawg.io). Not affiliated with or endorsed by RAWG.
+AI assistants such as Claude Code can search for games by name and retrieve a game's release date, ratings, genres, platforms, developers, and description.
 
 ## Features
 
-- **2 read-only tools:**
-  - `search_games(query)` — up to 5 matches with id, name, release date, rating and platforms
-  - `get_game(game_id)` — one game's description, ratings (players' and Metacritic), genres, platforms, developers and website
-- **Input validation before any API call:** search text 1–100 characters; game ids limited to lowercase letters, digits and hyphens, which also blocks path tricks like `../../users`
-- **The API key stays on the server:** read from `.env`, never sent to the model, never in an error message (RAWG puts the key in the request URL, and raw HTTP errors print that URL)
-- **Clear errors for every failure:** missing or wrong key, unknown game, rate limit, timeout, RAWG outage, no network
-- **Useful search results:** RAWG's own order puts unknown games first, so the server takes the 10 most relevant matches and sorts them by popularity
-- **Source credit in every result**, as RAWG's terms require
-- Tools marked read-only (`read_only_hint`) so clients know they change nothing
+- Game search by name
+- Game details by ID
+- Read-only MCP tools
+- Input validation before every API request
+- Server-side API key management
+- Error handling for invalid keys, unknown games, rate limits, timeouts, and outages
+- Search results sorted by popularity
+- Source attribution in every result
 
 ## Technologies
 
 - Python
-- MCP Python SDK 2.x (`MCPServer`)
-- httpx (async HTTP client)
+- MCP Python SDK
+- HTTPX
 - python-dotenv
-- RAWG Video Games Database API
+- RAWG API
+- HTTP and JSON
 - Claude Code
 
 ## How It Works
 
-1. An MCP client starts `server.py` as a local process and talks to it over stdio. You don't run the server yourself; the client does.
-2. The client discovers the two tools. The model decides when to call them.
-3. Each tool call goes through three guards: validate the input, call RAWG with the key from `.env`, and turn any failure into a written-by-hand `ToolError`.
-4. The server returns only the fields the model needs, with descriptions shortened, plus a source line crediting RAWG.
-5. A typical flow: *"Who made The Witcher 3?"* → `search_games("witcher 3")` → id `the-witcher-3-wild-hunt` → `get_game(...)` → answer.
+1. An MCP client, such as Claude Code, starts the server and discovers its tools.
+2. The AI model decides when to call a tool.
+3. The server validates the input.
+4. The server sends an HTTP request to the RAWG API with the API key stored in `.env`.
+5. Failed requests are converted into clear error messages that never include the API key.
+6. The server returns only the required fields to the AI model.
+
+## MCP Tools
+
+| Tool | Input | Description |
+|---|---|---|
+| `search_games` | `query` | Search games by name and return up to 5 matches |
+| `get_game` | `game_id` | Retrieve the details of a single game |
+
+## Example Response
+
+`get_game("the-witcher-3-wild-hunt")`, description shortened:
+
+```json
+{
+    "id": "the-witcher-3-wild-hunt",
+    "name": "The Witcher 3: Wild Hunt",
+    "released": "2015-05-18",
+    "rating": 4.64,
+    "metacritic": 92,
+    "genres": ["Action", "RPG"],
+    "developers": ["CD PROJEKT RED"],
+    "description": "The third game in a series, it holds nothing back from the player...",
+    "source": "Data from RAWG (https://rawg.io)"
+}
+```
 
 ## Project Structure
 
-- `server.py` — The MCP server: validation, the RAWG call with error handling, and the two tools
+- `server.py` — MCP server, input validation, and RAWG API integration
 - `requirements.txt` — Project dependencies
-- `.env.example` — The environment variable the server needs (no value)
-- `.gitignore` — Excluded local and sensitive files, including `.env`
+- `.env.example` — Required environment variable
+- `.gitignore` — Excluded local and sensitive files
 - `README.md` — Project documentation
 
 ## How to Run
 
-Get a free API key at [rawg.io/apidocs](https://rawg.io/apidocs), then put it in a `.env` file in this folder:
+Clone the repository:
+
+```bash
+git clone https://github.com/kyraofx/mini-mcp-rawg.git
+cd mini-mcp-rawg
+```
+
+Create and activate a virtual environment:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+Install dependencies:
+
+```bash
+pip install -r requirements.txt
+```
+
+Create a `.env` file with a free API key from [rawg.io/apidocs](https://rawg.io/apidocs):
 
 ```bash
 RAWG_API_KEY=your-key-here
 ```
 
-Create a virtual environment and install dependencies:
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-```
-
-**Connect to Claude Code** (available in every folder):
+### Claude Code
 
 ```bash
 claude mcp add rawg -s user -- "$(pwd)/.venv/bin/python" "$(pwd)/server.py"
 ```
 
-Then open a new Claude Code session and ask things like *"Who made The Witcher 3 and what's its Metacritic score?"*
+Open a new Claude Code session and ask, for example, "Who made The Witcher 3?"
 
-**Test in MCP Inspector:**
+### MCP Inspector
 
 ```bash
 npx @modelcontextprotocol/inspector .venv/bin/python server.py
 ```
 
-> Tip: if the project lives in an iCloud-synced folder (like Desktop on macOS), name the virtual environment `.venv.nosync` and symlink it as `.venv` so iCloud doesn't sync or evict its files.
-
 ## Testing & Results
 
-Both tools were exercised through a Python MCP client over stdio, and every result was checked for the API key:
+| Test Scenario | Result |
+|---|---|
+| Search for "witcher" | The Witcher 3 returned first |
+| Valid game ID | Game details returned |
+| Unknown game ID | Not-found error |
+| Empty or too-long search | Rejected before the API request |
+| Invalid game ID (`../../users`) | Rejected before the API request |
+| Missing or invalid API key | Clear configuration error |
+| API key in any response | Never included |
 
-| Test | Expected | Result |
-|---|---|---|
-| `search_games("witcher")` | The Witcher 3 first, with ids | ✅ |
-| Same search for dune, elden ring, zelda, hades, stardew | The well-known game near the top | ✅ |
-| `get_game("the-witcher-3-wild-hunt")` | 2015-05-18, Metacritic 92, CD PROJEKT RED | ✅ |
-| `get_game("no-such-game-zzzz-123")` | "RAWG has no game with that id" | ✅ |
-| Empty or 150-character search | Rejected before calling RAWG | ✅ |
-| `get_game("../../users")`, `get_game("witcher 3!")` | Rejected as not a game id | ✅ |
-| No key / wrong key | Clear message pointing to `.env` | ✅ |
-| Key appears in any output | Never | ✅ |
+All scenarios were tested with a Python MCP client over stdio against the live RAWG API.
 
-**Lessons learned:**
-
-- **Check the API before writing the tool.** The first target, NASA's APOD API, returned 503s that looked like an outage; it had been archived. Its replacement answered every date filter, even `date=garbage`, with today's pictures and HTTP 200. A tool built on it would have given wrong answers with no error.
-- **Passing every error test isn't enough; check the answers are right.** RAWG's search for "witcher" returned a web game rated 0 first. Nothing failed, but the model would have described the wrong game. Re-sorting the top matches by popularity fixed it.
-- **Never forward raw HTTP errors to the model.** httpx's error message includes the full request URL, and RAWG's URL contains the API key. Every error message here is written by hand.
+Game data comes from [RAWG](https://rawg.io). This project is not affiliated with RAWG.
 
 ---
 
